@@ -1,0 +1,19 @@
+[mqtt]
+host = ""
+port = 1883
+
+[topics]
+room_temperature = ""
+outside_temperature = ""
+setpoint_temperature = ""
+control_value_temperature = ""
+otgw_control = ""
+
+[pid]
+K_p = 10    # []
+K_i = 0.001 # [1/s]
+K_d = 1     # [s]
+K_ff = 3.5  # []
+dt = 30     # s
+cv_min = 0  # °C
+cv_max = 65 # °C

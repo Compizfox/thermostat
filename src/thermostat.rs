@@ -3,6 +3,7 @@ use crate::pid::PID;
 #[derive(Debug)]
 pub struct Thermostat {
     pid: PID,
+    K_ff: f64,
 }
 
 impl Thermostat {
@@ -17,7 +18,8 @@ impl Thermostat {
         dt: f64,
     ) -> Self {
         Self {
-            pid: PID::new(K_p, K_i, K_d, K_ff, cv_min, cv_max, cv_last, dt),
+            pid: PID::new(K_p, K_i, K_d, cv_min, cv_max, cv_last, dt),
+            K_ff,
         }
     }
 
@@ -25,22 +27,19 @@ impl Thermostat {
         self.pid.run(
             setpoint_temp,
             room_temp,
-            Self::ff_model(room_temp, outside_temp),
+            self.ff_model(room_temp, setpoint_temp, outside_temp),
         )
     }
 
     pub fn get_terms(&self) -> (f64, f64, f64, f64) {
-        let state = self.pid.get_state();
-        (state.p_term, state.i_term, state.d_term, state.ff_term)
+        self.pid.get_terms()
     }
 
-    fn ff_model(room_temp: f64, outside_temp: f64) -> f64 {
+    fn ff_model(&self, room_temp: f64, setpoint_temp: f64, outside_temp: f64) -> f64 {
         // Feed-forward model is simply the temperature difference for now
         // This temperature difference is proportional to the heat loss, so it represents the
-        // steady-state heating required.
-        // Note that this is actually not pure feed-forward action, as the `room_temp` term is
-        // feed-back.
+        // steady-state heating required for the setpoint.
         // TODO: Take into account further weather, e.g. wind
-        room_temp - outside_temp
+        self.K_ff * (setpoint_temp - outside_temp) + setpoint_temp
     }
 }

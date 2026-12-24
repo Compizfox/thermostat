@@ -3,11 +3,18 @@ host = ""
 port = 1883
 
 [topics]
+# Read
 room_temperature = ""
 outside_temperature = ""
 setpoint_temperature = ""
-control_value_temperature = ""
+
+# Write
 otgw_control = ""
+control_value_temperature = "thermostat/cv"
+p_term = "thermostat/pterm"
+i_term = "thermostat/iterm"
+d_term = "thermostat/dterm"
+ff_term = "thermostat/ffterm"
 
 [pid]
 K_p = 10    # []

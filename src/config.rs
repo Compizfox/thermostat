@@ -19,6 +19,10 @@ pub struct TopicsOptions {
     pub setpoint_temperature: String,
     pub control_value_temperature: String,
     pub otgw_control: String,
+    pub p_term: String,
+    pub i_term: String,
+    pub d_term: String,
+    pub ff_term: String,
 }
 #[derive(Deserialize)]
 pub struct PIDOptions {

@@ -99,6 +99,7 @@ async fn main() {
             state.outside_temperature,
         ) {
             let cv = thermostat.run(room_temp, setpoint_temp, outside_temp);
+
             client
                 .publish(
                     &config.topics.control_value_temperature,
@@ -123,8 +124,44 @@ async fn main() {
                 "[PID] P={}, I={}, D={}, FF={}",
                 p_term, i_term, d_term, ff_term
             );
+
+            client
+                .publish(
+                    &config.topics.p_term,
+                    QoS::AtLeastOnce,
+                    false,
+                    p_term.to_string(),
+                )
+                .await
+                .unwrap();
+            client
+                .publish(
+                    &config.topics.i_term,
+                    QoS::AtLeastOnce,
+                    false,
+                    i_term.to_string(),
+                )
+                .await
+                .unwrap();
+            client
+                .publish(
+                    &config.topics.d_term,
+                    QoS::AtLeastOnce,
+                    false,
+                    d_term.to_string(),
+                )
+                .await
+                .unwrap();
+            client
+                .publish(
+                    &config.topics.ff_term,
+                    QoS::AtLeastOnce,
+                    false,
+                    ff_term.to_string(),
+                )
+                .await
+                .unwrap();
         }
-        drop(state);
     }
 }
 

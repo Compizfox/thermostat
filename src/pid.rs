@@ -9,6 +9,7 @@ pub struct PID {
     cv_last: f64,
 
     dt: f64,
+    a: f64,
     state: Option<PIDState>,
 
     p_term: f64,
@@ -19,10 +20,11 @@ pub struct PID {
 
 #[derive(Debug)]
 struct PIDState {
-    pub cv: f64,
-    pub pv_last: f64,
-    pub error_last: f64,
-    pub integral: f64,
+    cv: f64,
+    pv_last: f64,
+    d_pv_last: f64,
+    error_last: f64,
+    integral: f64,
 }
 
 impl PID {
@@ -34,6 +36,7 @@ impl PID {
         cv_max: f64,
         cv_last: f64,
         dt: f64,
+        a: f64,
     ) -> Self {
         Self {
             K_p,
@@ -43,6 +46,7 @@ impl PID {
             cv_max,
             cv_last,
             dt,
+            a,
             state: None,
             p_term: 0.0,
             i_term: 0.0,
@@ -57,6 +61,7 @@ impl PID {
         let state = self.state.get_or_insert(PIDState {
             cv: self.cv_last,
             pv_last: pv,
+            d_pv_last: 0.0,
             error_last: sp - pv,
             integral,
         });
@@ -65,7 +70,8 @@ impl PID {
         let e = sp - pv;
 
         // Derivative (Derivative on Measurement)
-        let d_pv = pv - state.pv_last; // Backwards difference
+        // Backwards difference, EWA smoothed
+        let d_pv = (1.0 - self.a) * state.d_pv_last + self.a * (pv - state.pv_last);
 
         // Integral error
         let delta = (state.error_last + e) / 2.0; // Trapezoidal integration
@@ -83,6 +89,7 @@ impl PID {
             .clamp(self.cv_min, self.cv_max);
         state.pv_last = pv;
         state.error_last = e;
+        state.d_pv_last = d_pv;
 
         state.cv
     }

@@ -24,3 +24,4 @@ K_ff = 3.5  # []
 dt = 30     # s
 cv_min = 0  # °C
 cv_max = 65 # °C
+alpha = 0.5 # []

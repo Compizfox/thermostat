@@ -23,7 +23,7 @@ async fn main() {
     let config = parse_config();
 
     // Shared state
-    let (tx, mut rx) = watch::channel(State::default());
+    let (tx, rx) = watch::channel(State::default());
 
     let options = MqttOptions::new("thermostat", config.mqtt.host, config.mqtt.port);
     let (client, mut eventloop) = AsyncClient::new(options, 10);
@@ -83,8 +83,9 @@ async fn main() {
         config.pid.cv_max,
         rx.borrow().control_value_temperature.unwrap_or(0.0),
         config.pid.dt,
+        config.pid.alpha,
     );
-    println!("Created thermostat with {:?}", thermostat);
+    println!("Created thermostat with {thermostat:?}");
 
     // Controller loop
     let mut interval = tokio::time::interval(Duration::from_secs(config.pid.dt as u64));
@@ -114,16 +115,13 @@ async fn main() {
                     &config.topics.otgw_control,
                     QoS::AtLeastOnce,
                     false,
-                    std::format!("CS={:.2}", cv),
+                    std::format!("CS={cv:.2}"),
                 )
                 .await
                 .unwrap();
 
             let (p_term, i_term, d_term, ff_term) = thermostat.get_terms();
-            println!(
-                "[PID] P={}, I={}, D={}, FF={}",
-                p_term, i_term, d_term, ff_term
-            );
+            println!("[PID] P={p_term}, I={i_term}, D={d_term}, FF={ff_term}");
 
             client
                 .publish(

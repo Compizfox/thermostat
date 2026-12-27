@@ -16,9 +16,10 @@ impl Thermostat {
         cv_max: f64,
         cv_last: f64,
         dt: f64,
+        a: f64,
     ) -> Self {
         Self {
-            pid: PID::new(K_p, K_i, K_d, cv_min, cv_max, cv_last, dt),
+            pid: PID::new(K_p, K_i, K_d, cv_min, cv_max, cv_last, dt, a),
             K_ff,
         }
     }

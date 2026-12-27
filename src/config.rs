@@ -33,6 +33,7 @@ pub struct PIDOptions {
     pub dt: f64,
     pub cv_min: f64,
     pub cv_max: f64,
+    pub alpha: f64,
 }
 
 pub fn parse_config() -> Config {

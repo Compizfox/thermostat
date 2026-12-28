@@ -1,13 +1,16 @@
 mod config;
+mod influxdb;
 mod pid;
 mod thermostat;
 
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::time::Duration;
 use tokio::sync::watch;
 
 use crate::config::parse_config;
+use crate::influxdb::InfluxDBClient;
 use crate::thermostat::Thermostat;
 
 #[derive(Default, Debug)]
@@ -25,7 +28,7 @@ async fn main() {
     // Shared state
     let (tx, rx) = watch::channel(State::default());
 
-    let options = MqttOptions::new("thermostat", config.mqtt.host, config.mqtt.port);
+    let options = MqttOptions::new(config.mqtt.id, config.mqtt.host, config.mqtt.port);
     let (client, mut eventloop) = AsyncClient::new(options, 10);
 
     for topic in [
@@ -87,6 +90,18 @@ async fn main() {
     );
     println!("Created thermostat with {thermostat:?}");
 
+    let influxdb = config.influxdb.map(|influxdb_options| {
+        (
+            InfluxDBClient::new(
+                influxdb_options.url,
+                influxdb_options.database,
+                influxdb_options.username,
+                influxdb_options.password,
+            ),
+            influxdb_options.measurement,
+        )
+    });
+
     // Controller loop
     let mut interval = tokio::time::interval(Duration::from_secs(config.pid.dt as u64));
     loop {
@@ -99,6 +114,7 @@ async fn main() {
             state.setpoint_temperature,
             state.outside_temperature,
         ) {
+            drop(state);
             let cv = thermostat.run(room_temp, setpoint_temp, outside_temp);
 
             client
@@ -123,42 +139,19 @@ async fn main() {
             let (p_term, i_term, d_term, ff_term) = thermostat.get_terms();
             println!("[PID] P={p_term}, I={i_term}, D={d_term}, FF={ff_term}");
 
-            client
-                .publish(
-                    &config.topics.p_term,
-                    QoS::AtLeastOnce,
-                    false,
-                    p_term.to_string(),
-                )
-                .await
-                .unwrap();
-            client
-                .publish(
-                    &config.topics.i_term,
-                    QoS::AtLeastOnce,
-                    false,
-                    i_term.to_string(),
-                )
-                .await
-                .unwrap();
-            client
-                .publish(
-                    &config.topics.d_term,
-                    QoS::AtLeastOnce,
-                    false,
-                    d_term.to_string(),
-                )
-                .await
-                .unwrap();
-            client
-                .publish(
-                    &config.topics.ff_term,
-                    QoS::AtLeastOnce,
-                    false,
-                    ff_term.to_string(),
-                )
-                .await
-                .unwrap();
+            if let Some((client, measurement)) = &influxdb {
+                client
+                    .write(
+                        measurement,
+                        HashMap::from([
+                            ("P", p_term),
+                            ("I", i_term),
+                            ("D", d_term),
+                            ("FF", ff_term),
+                        ]),
+                    )
+                    .await;
+            }
         }
     }
 }

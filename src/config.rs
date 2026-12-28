@@ -6,11 +6,13 @@ pub struct Config {
     pub mqtt: MQTTOptions,
     pub topics: TopicsOptions,
     pub pid: PIDOptions,
+    pub influxdb: Option<InfluxOptions>,
 }
 #[derive(Deserialize)]
 pub struct MQTTOptions {
     pub host: String,
     pub port: u16,
+    pub id: String,
 }
 #[derive(Deserialize, Clone)]
 pub struct TopicsOptions {
@@ -19,10 +21,6 @@ pub struct TopicsOptions {
     pub setpoint_temperature: String,
     pub control_value_temperature: String,
     pub otgw_control: String,
-    pub p_term: String,
-    pub i_term: String,
-    pub d_term: String,
-    pub ff_term: String,
 }
 #[derive(Deserialize)]
 pub struct PIDOptions {
@@ -34,6 +32,14 @@ pub struct PIDOptions {
     pub cv_min: f64,
     pub cv_max: f64,
     pub alpha: f64,
+}
+#[derive(Deserialize)]
+pub struct InfluxOptions {
+    pub url: String,
+    pub database: String,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    pub measurement: String,
 }
 
 pub fn parse_config() -> Config {

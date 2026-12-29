@@ -1,3 +1,5 @@
+use tokio::time::{Duration, Interval, MissedTickBehavior, interval};
+
 #[derive(Debug)]
 pub struct PID {
     K_p: f64,
@@ -8,7 +10,7 @@ pub struct PID {
     cv_max: f64,
     cv_last: f64,
 
-    dt: f64,
+    interval: Interval,
     a: f64,
     state: Option<PIDState>,
 
@@ -28,16 +30,10 @@ struct PIDState {
 }
 
 impl PID {
-    pub fn new(
-        K_p: f64,
-        K_i: f64,
-        K_d: f64,
-        cv_min: f64,
-        cv_max: f64,
-        cv_last: f64,
-        dt: f64,
-        a: f64,
-    ) -> Self {
+    pub fn new(K_p: f64, K_i: f64, K_d: f64, cv_min: f64, cv_max: f64, cv_last: f64, dt: f64, a: f64) -> Self {
+        let mut interval = interval(Duration::from_secs(dt as u64));
+        interval.set_missed_tick_behavior(MissedTickBehavior::Delay);
+
         Self {
             K_p,
             K_i: K_i * dt,
@@ -45,7 +41,7 @@ impl PID {
             cv_min,
             cv_max,
             cv_last,
-            dt,
+            interval,
             a,
             state: None,
             p_term: 0.0,
@@ -55,7 +51,12 @@ impl PID {
         }
     }
 
-    pub fn run(&mut self, sp: f64, pv: f64, ff_term: f64) -> f64 {
+    pub async fn tick(&mut self, sp: f64, pv: f64, ff_term: f64) -> f64 {
+        self.interval.tick().await;
+        self.run(sp, pv, ff_term)
+    }
+
+    fn run(&mut self, sp: f64, pv: f64, ff_term: f64) -> f64 {
         // Back-calculate integral term based on last CV for bumpless transfer
         let integral = (self.cv_last - ff_term - self.K_p * (sp - pv)) / self.K_i;
         let state = self.state.get_or_insert(PIDState {
@@ -85,8 +86,7 @@ impl PID {
         self.d_term = -self.K_d * d_pv;
         self.ff_term = ff_term;
 
-        state.cv = (self.p_term + self.i_term + self.d_term + self.ff_term)
-            .clamp(self.cv_min, self.cv_max);
+        state.cv = (self.p_term + self.i_term + self.d_term + self.ff_term).clamp(self.cv_min, self.cv_max);
         state.pv_last = pv;
         state.error_last = e;
         state.d_pv_last = d_pv;

@@ -24,12 +24,14 @@ impl Thermostat {
         }
     }
 
-    pub fn run(&mut self, room_temp: f64, setpoint_temp: f64, outside_temp: f64) -> f64 {
-        self.pid.run(
-            setpoint_temp,
-            room_temp,
-            self.ff_model(room_temp, setpoint_temp, outside_temp),
-        )
+    pub async fn tick(&mut self, room_temp: f64, setpoint_temp: f64, outside_temp: f64) -> f64 {
+        self.pid
+            .tick(
+                setpoint_temp,
+                room_temp,
+                self.ff_model(room_temp, setpoint_temp, outside_temp),
+            )
+            .await
     }
 
     pub fn get_terms(&self) -> (f64, f64, f64, f64) {

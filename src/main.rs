@@ -115,10 +115,7 @@ async fn main() {
     println!("Created thermostat with {thermostat:?}");
 
     // Controller loop
-    let mut interval = tokio::time::interval(Duration::from_secs(config.pid.dt as u64));
     loop {
-        interval.tick().await;
-
         let state = state_rx.borrow();
         println!("{:?}", *state);
 
@@ -127,8 +124,10 @@ async fn main() {
             state.setpoint_temperature,
             state.outside_temperature,
         ) {
+            // Immediately drop borrowed state since it holds a read lock on the channel's inner
+            // value. If we don't do this the runtime may deadlock
             drop(state);
-            let cv = thermostat.run(room_temp, setpoint_temp, outside_temp);
+            let cv = thermostat.tick(room_temp, setpoint_temp, outside_temp).await;
 
             client
                 .publish(

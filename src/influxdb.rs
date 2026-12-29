@@ -25,7 +25,11 @@ impl InfluxDBClient {
         }
     }
 
-    pub async fn write(&self, measurement: &str, fields: HashMap<&str, f64>) {
+    pub async fn write(
+        &self,
+        measurement: &str,
+        fields: HashMap<&str, f64>,
+    ) -> Result<reqwest::Response, reqwest::Error> {
         let body = fields.into_iter().enumerate().fold(
             format!("{measurement} "),
             |mut acc, (i, (key, value))| {
@@ -45,6 +49,6 @@ impl InfluxDBClient {
             request = request.basic_auth(username, self.password.as_ref())
         }
 
-        request.body(body).send().await.unwrap();
+        request.body(body).send().await
     }
 }

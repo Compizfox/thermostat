@@ -25,11 +25,8 @@ struct State {
 async fn main() {
     let config = parse_config();
 
-    // Shared state
-    let (tx, rx) = watch::channel(State::default());
-
-    let options = MqttOptions::new(config.mqtt.id, config.mqtt.host, config.mqtt.port);
-    let (client, mut eventloop) = AsyncClient::new(options, 10);
+    let mqtt_options = MqttOptions::new(config.mqtt.id, config.mqtt.host, config.mqtt.port);
+    let (client, mut eventloop) = AsyncClient::new(mqtt_options, 10);
 
     for topic in [
         &config.topics.room_temperature,
@@ -40,8 +37,13 @@ async fn main() {
         client.subscribe(topic, QoS::AtLeastOnce).await.unwrap()
     }
 
+    // Shared state
+    let (state_tx, state_rx) = watch::channel(State::default());
+
     // Clone topics to move into async task
     let topics = config.topics.clone();
+
+    // Create MQTT listener task
     tokio::spawn(async move {
         loop {
             match eventloop.poll().await {
@@ -49,19 +51,19 @@ async fn main() {
                     println!("[MQTT] Received message with topic: {}", p.topic);
 
                     if p.topic == topics.room_temperature {
-                        tx.send_modify(|state| {
+                        state_tx.send_modify(|state| {
                             state.room_temperature = parse_float_message(&p.payload);
                         });
                     } else if p.topic == topics.outside_temperature {
-                        tx.send_modify(|state| {
+                        state_tx.send_modify(|state| {
                             state.outside_temperature = parse_json_message(&p.payload);
                         });
                     } else if p.topic == topics.setpoint_temperature {
-                        tx.send_modify(|state| {
+                        state_tx.send_modify(|state| {
                             state.setpoint_temperature = parse_float_message(&p.payload);
                         });
                     } else if p.topic == topics.control_value_temperature {
-                        tx.send_modify(|state| {
+                        state_tx.send_modify(|state| {
                             state.control_value_temperature = parse_float_message(&p.payload);
                         })
                     }
@@ -74,6 +76,28 @@ async fn main() {
         }
     });
 
+    // Create InfluxDB writer task if defined in config
+    let influxdb_tx = config.influxdb.map(|influxdb_options| {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(32);
+
+        tokio::spawn(async move {
+            let client = InfluxDBClient::new(
+                influxdb_options.url,
+                influxdb_options.database,
+                influxdb_options.username,
+                influxdb_options.password,
+            );
+
+            while let Some(fields) = rx.recv().await {
+                if let Err(e) = client.write(&influxdb_options.measurement, fields).await {
+                    eprintln!("[InfluxDB] Error writing to InfluxDB server: {e}");
+                };
+            }
+        });
+
+        tx
+    });
+
     // Wait some time for the state to get initialized
     tokio::time::sleep(Duration::from_secs(1)).await;
 
@@ -84,31 +108,20 @@ async fn main() {
         config.pid.K_ff,
         config.pid.cv_min,
         config.pid.cv_max,
-        rx.borrow().control_value_temperature.unwrap_or(0.0),
+        state_rx.borrow().control_value_temperature.unwrap_or(0.0),
         config.pid.dt,
         config.pid.alpha,
     );
     println!("Created thermostat with {thermostat:?}");
-
-    let influxdb = config.influxdb.map(|influxdb_options| {
-        (
-            InfluxDBClient::new(
-                influxdb_options.url,
-                influxdb_options.database,
-                influxdb_options.username,
-                influxdb_options.password,
-            ),
-            influxdb_options.measurement,
-        )
-    });
 
     // Controller loop
     let mut interval = tokio::time::interval(Duration::from_secs(config.pid.dt as u64));
     loop {
         interval.tick().await;
 
-        let state = rx.borrow();
+        let state = state_rx.borrow();
         println!("{:?}", *state);
+
         if let (Some(room_temp), Some(setpoint_temp), Some(outside_temp)) = (
             state.room_temperature,
             state.setpoint_temperature,
@@ -131,7 +144,7 @@ async fn main() {
                     &config.topics.otgw_control,
                     QoS::AtLeastOnce,
                     false,
-                    std::format!("CS={cv:.2}"),
+                    format!("CS={cv:.2}"),
                 )
                 .await
                 .unwrap();
@@ -139,27 +152,22 @@ async fn main() {
             let (p_term, i_term, d_term, ff_term) = thermostat.get_terms();
             println!("[PID] P={p_term}, I={i_term}, D={d_term}, FF={ff_term}");
 
-            if let Some((client, measurement)) = &influxdb {
-                client
-                    .write(
-                        measurement,
-                        HashMap::from([
-                            ("P", p_term),
-                            ("I", i_term),
-                            ("D", d_term),
-                            ("FF", ff_term),
-                        ]),
-                    )
-                    .await;
+            if let Some(tx) = &influxdb_tx {
+                tx.send(HashMap::from([
+                    ("P", p_term),
+                    ("I", i_term),
+                    ("D", d_term),
+                    ("FF", ff_term),
+                ]))
+                .await
+                .unwrap();
             }
         }
     }
 }
 
 fn parse_float_message(payload: &[u8]) -> Option<f64> {
-    std::str::from_utf8(payload)
-        .ok()
-        .and_then(|s| s.parse::<f64>().ok())
+    std::str::from_utf8(payload).ok().and_then(|s| s.parse::<f64>().ok())
 }
 
 fn parse_json_message(payload: &[u8]) -> Option<f64> {
